@@ -18,15 +18,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $biaya = max(0, floatval($_POST['biaya'] ?? 0));
 
     if (!empty($nama) && !empty($hp) && !empty($perangkat) && !empty($keluhan)) {
-        // Generate kode tiket unik: SRV-TAHUNBULAN-RANDOM
         $kode_tiket = generateUniqueTicketCode($conn);
         $status_awal = 'Diserahkan';
+        $upload_err = '';
+        $foto_unit = handleServicePhotoUpload('foto_unit', $upload_err);
+        if ($upload_err !== '') {
+            header("Location: laporan.php?status_msg=upload_error");
+            exit();
+        }
+        $foto_val = $foto_unit ?? '';
 
         $stmt = $conn->prepare("INSERT INTO `laporan_servis` 
-            (`kode_tiket`, `nama_pelanggan`, `no_hp`, `alamat`, `jenis_layanan`, `tipe_perangkat`, `keluhan`, `biaya`, `status`, `teknisi_nama`, `tanggal_masuk`) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+            (`kode_tiket`, `nama_pelanggan`, `no_hp`, `alamat`, `jenis_layanan`, `tipe_perangkat`, `keluhan`, `biaya`, `status`, `teknisi_nama`, `foto_unit`, `tanggal_masuk`) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
         
-        $stmt->bind_param("sssssssdss", $kode_tiket, $nama, $hp, $alamat, $layanan, $perangkat, $keluhan, $biaya, $status_awal, $teknisi);
+        $stmt->bind_param("sssssssdsss", $kode_tiket, $nama, $hp, $alamat, $layanan, $perangkat, $keluhan, $biaya, $status_awal, $teknisi, $foto_val);
         $stmt->execute();
         $stmt->close();
 

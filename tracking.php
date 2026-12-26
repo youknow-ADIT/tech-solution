@@ -9,6 +9,66 @@ $search = trim($_GET['q'] ?? $_GET['tiket'] ?? '');
 $tiket_data = null;
 $list_tiket = [];
 $error_search = '';
+$review_msg_type = '';
+$review_msg = '';
+
+// Proses submit ulasan pelanggan langsung dari halaman Cek Servis (hanya tiket status Selesai)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'kirim_ulasan') {
+    $tiket_post = trim($_POST['kode_tiket'] ?? '');
+    $search = $tiket_post;
+    $csrf_post = $_POST['csrf_token'] ?? '';
+    $csrf_sess = $_SESSION['csrf_token'] ?? '';
+
+    if (empty($csrf_post) || empty($csrf_sess) || !hash_equals($csrf_sess, $csrf_post)) {
+        $review_msg_type = 'danger';
+        $review_msg = 'Sesi formulir telah kedaluwarsa. Silakan muat ulang halaman dan coba lagi.';
+    } else {
+        $nama_ulasan = trim($_POST['nama_pelanggan'] ?? '');
+        $rating_ulasan = max(1, min(5, intval($_POST['rating'] ?? 5)));
+        $komentar_ulasan = trim($_POST['komentar'] ?? '');
+
+        $cek_stmt = $conn->prepare("SELECT `kode_tiket`, `nama_pelanggan`, `tipe_perangkat`, `status` FROM `laporan_servis` WHERE `kode_tiket` = ? LIMIT 1");
+        $cek_stmt->bind_param("s", $tiket_post);
+        $cek_stmt->execute();
+        $tiket_valid = $cek_stmt->get_result()->fetch_assoc();
+        $cek_stmt->close();
+
+        if (!$tiket_valid || $tiket_valid['status'] !== 'Selesai') {
+            $review_msg_type = 'danger';
+            $review_msg = 'Ulasan hanya dapat dikirim untuk nomor tiket yang statusnya sudah Selesai.';
+        } elseif (empty($komentar_ulasan)) {
+            $review_msg_type = 'danger';
+            $review_msg = 'Mohon tuliskan komentar pengalaman servis Anda.';
+        } else {
+            $dup_stmt = $conn->prepare("SELECT `id` FROM `ulasan_pelanggan` WHERE `kode_tiket` = ? LIMIT 1");
+            $dup_stmt->bind_param("s", $tiket_post);
+            $dup_stmt->execute();
+            $already_reviewed = $dup_stmt->get_result()->num_rows > 0;
+            $dup_stmt->close();
+
+            if ($already_reviewed) {
+                $review_msg_type = 'info';
+                $review_msg = 'Ulasan untuk tiket ini sudah pernah dikirim sebelumnya.';
+            } else {
+                $nama_final = $nama_ulasan !== '' ? $nama_ulasan : $tiket_valid['nama_pelanggan'];
+                $layanan_final = $tiket_valid['tipe_perangkat'];
+                $tgl_tampil = date('d M Y');
+                $aktif_awal = 0; // Menunggu persetujuan Admin
+
+                $ins = $conn->prepare("INSERT INTO `ulasan_pelanggan` (`kode_tiket`, `nama_pelanggan`, `perangkat_layanan`, `rating`, `komentar`, `tanggal_tampil`, `aktif`) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                $ins->bind_param("sssissi", $tiket_post, $nama_final, $layanan_final, $rating_ulasan, $komentar_ulasan, $tgl_tampil, $aktif_awal);
+                if ($ins->execute()) {
+                    $review_msg_type = 'success';
+                    $review_msg = 'Terima kasih! Ulasan Anda sudah tersimpan dan menunggu persetujuan Admin untuk tampil di Beranda.';
+                } else {
+                    $review_msg_type = 'danger';
+                    $review_msg = 'Gagal menyimpan ulasan. Silakan coba beberapa saat lagi.';
+                }
+                $ins->close();
+            }
+        }
+    }
+}
 
 if (!empty($search)) {
     $phone_variants = getPhoneVariants($search);
@@ -63,6 +123,17 @@ function getTrackingStep($status) {
 }
 
 $current_step = $tiket_data ? getTrackingStep($tiket_data['status']) : 0;
+
+$existing_review = null;
+if ($tiket_data && !empty($tiket_data['kode_tiket'])) {
+    $rev_q = $conn->prepare("SELECT `rating`, `komentar`, `aktif`, `tanggal_tampil` FROM `ulasan_pelanggan` WHERE `kode_tiket` = ? LIMIT 1");
+    if ($rev_q) {
+        $rev_q->bind_param("s", $tiket_data['kode_tiket']);
+        $rev_q->execute();
+        $existing_review = $rev_q->get_result()->fetch_assoc();
+        $rev_q->close();
+    }
+}
 
 $page_head_extra = <<<'CSS'
 <style>
@@ -218,7 +289,7 @@ require 'partials/public_header.php';
                             <?php foreach ($list_tiket as $item): ?>
                                 <a href="tracking.php?q=<?= urlencode($item['kode_tiket']); ?>" class="surface-alt border rounded-3 p-3 text-decoration-none d-flex justify-content-between align-items-center hover-card">
                                     <div>
-                                        <span class="badge bg-dark font-monospace mb-1"><?= htmlspecialchars($item['kode_tiket']); ?></span>
+                                        <span class="badge pill-token border border-theme font-monospace mb-1"><?= htmlspecialchars($item['kode_tiket']); ?></span>
                                         <div class="fw-bold"><?= htmlspecialchars($item['tipe_perangkat']); ?></div>
                                         <small class="text-muted-theme"><?= htmlspecialchars($item['jenis_layanan']); ?> | Masuk: <?= date('d/m/Y', strtotime($item['tanggal_masuk'])); ?></small>
                                     </div>
@@ -348,7 +419,81 @@ require 'partials/public_header.php';
                                     </a>
                                 </div>
                             </div>
+
+                            <?php if (!empty($tiket_data['foto_unit'])): ?>
+                                <div class="surface-card border rounded-4 p-4 mt-4">
+                                    <h3 class="h6 fw-bold mb-3">Foto Kondisi Perangkat</h3>
+                                    <a href="<?= htmlspecialchars($tiket_data['foto_unit']); ?>" target="_blank" class="d-block">
+                                        <img src="<?= htmlspecialchars($tiket_data['foto_unit']); ?>" alt="Foto unit <?= htmlspecialchars($tiket_data['tipe_perangkat']); ?>" width="360" height="240" class="service-unit-photo">
+                                    </a>
+                                </div>
+                            <?php endif; ?>
                         </div>
+
+                        <?php if ($tiket_data['status'] === 'Selesai'): ?>
+                            <div class="col-12 stagger-item">
+                                <div class="surface-card border rounded-4 p-4 p-md-5 mt-2">
+                                    <?php if (!empty($review_msg)): ?>
+                                        <div class="alert alert-<?= $review_msg_type; ?> rounded-4 mb-4" role="alert">
+                                            <?= htmlspecialchars($review_msg); ?>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <?php if ($existing_review): ?>
+                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                            <h3 class="h5 fw-bold mb-0">Ulasan Anda untuk Tiket Ini</h3>
+                                            <span class="badge <?= intval($existing_review['aktif']) === 1 ? 'bg-success' : 'pill-token'; ?> rounded-pill px-3 py-2">
+                                                <?= intval($existing_review['aktif']) === 1 ? 'Sudah Tampil di Beranda' : 'Menunggu Persetujuan Admin'; ?>
+                                            </span>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1 star-rating-icon small mb-2">
+                                            <?php for ($s = 1; $s <= 5; $s++): ?>
+                                                <i class="bi <?= $s <= intval($existing_review['rating']) ? 'bi-star-fill' : 'bi-star'; ?>" aria-hidden="true"></i>
+                                            <?php endfor; ?>
+                                            <span class="ms-2 small text-muted-theme"><?= htmlspecialchars($existing_review['tanggal_tampil']); ?></span>
+                                        </div>
+                                        <p class="small text-muted-theme mb-0">&ldquo;<?= htmlspecialchars($existing_review['komentar']); ?>&rdquo;</p>
+                                    <?php else: ?>
+                                        <h3 class="h5 fw-extrabold mb-1">Puas dengan Hasil Servis? Beri Rating &amp; Komentar</h3>
+                                        <p class="text-muted-theme small mb-4">Masukan Anda membantu kami menjaga kualitas pengerjaan teknisi.</p>
+                                        <form method="POST" action="tracking.php?q=<?= urlencode($tiket_data['kode_tiket']); ?>" data-loading-text="Mengirim Ulasan...">
+                                            <?= csrfField(); ?>
+                                            <input type="hidden" name="action" value="kirim_ulasan">
+                                            <input type="hidden" name="kode_tiket" value="<?= htmlspecialchars($tiket_data['kode_tiket']); ?>">
+                                            <div class="row g-3">
+                                                <div class="col-md-5">
+                                                    <label for="rev_nama" class="form-label small fw-bold">Nama Tampilan</label>
+                                                    <input type="text" id="rev_nama" name="nama_pelanggan" value="<?= htmlspecialchars($tiket_data['nama_pelanggan']); ?>" class="form-control" required>
+                                                </div>
+                                                <div class="col-md-7">
+                                                    <span class="form-label small fw-bold d-block">Pilih Bintang Penilaian *</span>
+                                                    <div class="star-picker-wrap" data-star-picker>
+                                                        <input type="hidden" id="rev_rating" name="rating" value="5" data-star-input>
+                                                        <div class="star-picker-stars" role="radiogroup" aria-label="Pilih penilaian bintang 1 sampai 5">
+                                                            <?php for ($s = 1; $s <= 5; $s++): ?>
+                                                                <button type="button" class="star-picker-btn is-active" data-value="<?= $s; ?>" role="radio" aria-checked="<?= $s === 5 ? 'true' : 'false'; ?>" aria-label="<?= $s; ?> bintang" title="<?= $s; ?> Bintang">
+                                                                    <i class="bi bi-star-fill" aria-hidden="true"></i>
+                                                                </button>
+                                                            <?php endfor; ?>
+                                                        </div>
+                                                        <span class="star-picker-label small fw-semibold" data-star-label>5 / 5 - Sangat Puas</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-12">
+                                                    <label for="rev_komentar" class="form-label small fw-bold">Komentar Pengalaman Servis *</label>
+                                                    <textarea id="rev_komentar" name="komentar" class="form-control" rows="3" required placeholder="Ceritakan pengalaman Anda (kecepatan, keramahan, kejelasan biaya, hasil unit)..."></textarea>
+                                                </div>
+                                                <div class="col-12">
+                                                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                                                        <i class="bi bi-star-fill me-2" aria-hidden="true"></i> Kirim Ulasan
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 <?php elseif (empty($search)): ?>
                     <div class="text-center py-4 stagger-item">

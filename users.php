@@ -130,9 +130,11 @@ $total_users = $users_list ? $users_list->num_rows : 0;
             document.documentElement.classList.add('motion-ready');
             try {
                 var saved = localStorage.getItem('tech_theme');
-                if (saved === 'dark' || saved === 'light') {
-                    document.documentElement.setAttribute('data-theme', saved);
-                }
+                var resolved = (saved === 'dark' || saved === 'light')
+                    ? saved
+                    : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', resolved);
+                document.documentElement.setAttribute('data-bs-theme', resolved);
             } catch (e) {}
         })();
     </script>
@@ -203,7 +205,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                         <div class="fw-bold small"><?= htmlspecialchars($_SESSION['nama'] ?? 'User'); ?></div>
                         <span class="badge bg-danger text-uppercase" style="font-size: 0.7rem;"><?= htmlspecialchars($_SESSION['role'] ?? 'Admin'); ?></span>
                     </div>
-                    <a href="logout.php" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1 rounded-pill px-3">
+                    <a href="logout.php" class="btn btn-soft-danger btn-sm d-flex align-items-center gap-1 rounded-pill px-3 fw-semibold">
                         <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Keluar
                     </a>
                 </div>
@@ -231,7 +233,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                 <p class="text-muted small mb-0">Manajemen hak akses Administrator dan Teknisi penanggung jawab servis.</p>
             </div>
             <div class="stagger-item">
-                <button type="button" class="btn btn-primary d-flex align-items-center gap-2 rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalTambahUser">
+                <button type="button" class="btn btn-primary d-flex align-items-center gap-2 rounded-pill px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalTambahUser">
                     <i class="bi bi-person-plus-fill" aria-hidden="true"></i> Tambah Akun Baru
                 </button>
             </div>
@@ -296,9 +298,9 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                                         <?= date('d M Y, H:i', strtotime($u['created_at'])); ?> WIB
                                     </td>
                                     <td class="text-center pe-4">
-                                        <div class="btn-group btn-group-sm">
+                                        <div class="action-dock">
                                             <!-- Tombol Edit Akun -->
-                                            <button type="button" class="btn btn-outline-primary"
+                                            <button type="button" class="btn-action btn-action-edit"
                                                     title="Edit Akun"
                                                     aria-label="Edit akun <?= htmlspecialchars($u['username']); ?>"
                                                     data-bs-toggle="modal"
@@ -312,7 +314,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
 
                                             <!-- Tombol Hapus Akun -->
                                             <?php if (intval($u['id']) !== intval($_SESSION['user_id'])): ?>
-                                                <button type="button" class="btn btn-outline-danger"
+                                                <button type="button" class="btn-action btn-action-delete"
                                                         title="Hapus Akun"
                                                         aria-label="Hapus akun <?= htmlspecialchars($u['username']); ?>"
                                                         data-bs-toggle="modal"
@@ -323,7 +325,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                                                     <i class="bi bi-trash" aria-hidden="true"></i>
                                                 </button>
                                             <?php else: ?>
-                                                <button type="button" class="btn btn-outline-secondary opacity-50" title="Tidak dapat menghapus akun sendiri" aria-label="Akun aktif tidak dapat dihapus" disabled>
+                                                <button type="button" class="btn-action btn-action-locked" title="Tidak dapat menghapus akun sendiri" aria-label="Akun aktif tidak dapat dihapus" disabled>
                                                     <i class="bi bi-lock-fill" aria-hidden="true"></i>
                                                 </button>
                                             <?php endif; ?>
@@ -360,7 +362,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold">Username *</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white">@</span>
+                                    <span class="input-group-text">@</span>
                                     <input type="text" name="username" class="form-control" required placeholder="username_login">
                                 </div>
                             </div>
@@ -411,7 +413,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold">Username *</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white">@</span>
+                                    <span class="input-group-text">@</span>
                                     <input type="text" name="username" id="edit_user_username" class="form-control" required>
                                 </div>
                             </div>
@@ -456,7 +458,7 @@ $total_users = $users_list ? $users_list->num_rows : 0;
                     <input type="hidden" name="id" id="hapus_user_id">
                     <div class="modal-body p-4">
                         <p class="mb-2">Apakah Anda yakin ingin menghapus akun petugas berikut?</p>
-                        <div class="p-3 bg-light rounded-3 border">
+                        <div class="p-3 surface-alt rounded-3 border">
                             <div class="small text-muted mb-1">Nama Lengkap: <strong id="hapus_user_nama" class="text-dark"></strong></div>
                             <div class="small text-muted">Username: <strong id="hapus_user_username" class="font-monospace text-primary"></strong></div>
                         </div>

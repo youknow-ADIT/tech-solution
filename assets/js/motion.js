@@ -77,7 +77,7 @@
     function initTactileButtons() {
         if (prefersReduced) return;
 
-        var selector = '.btn, .filter-pill, .nav-link, .navbar-toggler';
+        var selector = '.btn, .btn-action, .admin-tab-pill, .filter-pill, .nav-link, .navbar-toggler';
 
         function spawnRipple(target, clientX, clientY) {
             var rect = target.getBoundingClientRect();
@@ -173,20 +173,22 @@
         var btn = document.getElementById('themeToggleBtn');
         if (!btn) return;
 
-        var syncState = function () {
-            var current = document.documentElement.getAttribute('data-theme') || 'light';
-            btn.setAttribute('aria-pressed', current === 'dark' ? 'true' : 'false');
+        var applyTheme = function (theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-bs-theme', theme);
+            btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
         };
-        syncState();
+
+        var initial = document.documentElement.getAttribute('data-theme') || 'light';
+        applyTheme(initial);
 
         btn.addEventListener('click', function () {
             var current = document.documentElement.getAttribute('data-theme') || 'light';
             var next = current === 'dark' ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', next);
+            applyTheme(next);
             try {
                 localStorage.setItem('tech_theme', next);
             } catch (e) {}
-            syncState();
         });
     }
 
@@ -324,49 +326,12 @@
     }
 
     function initMascotMotion() {
-        if (prefersReduced) return;
-        var hero = document.querySelector('.hero-nordic');
         var stage = document.querySelector('.hero-mascot-stage');
         var mascot = document.querySelector('.hero-mascot-img');
         var trigger = document.querySelector('.hero-mascot-trigger');
-        if (!hero || !mascot) return;
+        if (!mascot) return;
 
-        var scrollOffset = 0;
-        var pointerX = 0;
-        var pointerY = 0;
-        var pointerRot = 0;
-
-        function applyMascotTransform() {
-            mascot.style.setProperty('--mascot-x', pointerX.toFixed(1) + 'px');
-            mascot.style.setProperty('--mascot-y', (pointerY + scrollOffset).toFixed(1) + 'px');
-            mascot.style.setProperty('--mascot-rot', pointerRot.toFixed(2) + 'deg');
-        }
-
-        hero.addEventListener('pointermove', function (e) {
-            if (e.pointerType === 'touch') return;
-            var rect = hero.getBoundingClientRect();
-            var nx = ((e.clientX - rect.left) / rect.width) - 0.5;
-            var ny = ((e.clientY - rect.top) / rect.height) - 0.5;
-            pointerX = nx * 16;
-            pointerY = ny * 12;
-            pointerRot = nx * 3.2;
-            applyMascotTransform();
-        }, { passive: true });
-
-        hero.addEventListener('pointerleave', function () {
-            pointerX = 0;
-            pointerY = 0;
-            pointerRot = 0;
-            applyMascotTransform();
-        });
-
-        window.addEventListener('scroll', function () {
-            var y = window.scrollY || 0;
-            scrollOffset = Math.min(22, Math.max(0, y * 0.06));
-            applyMascotTransform();
-        }, { passive: true });
-
-        if (trigger) {
+        if (!prefersReduced && trigger) {
             trigger.addEventListener('click', function () {
                 mascot.classList.remove('is-waving');
                 void mascot.offsetWidth;
@@ -386,6 +351,72 @@
         }
     }
 
+    function initStarPickers() {
+        var pickers = document.querySelectorAll('[data-star-picker]');
+        if (!pickers.length) return;
+
+        var labels = {
+            1: '1 / 5 - Kecewa',
+            2: '2 / 5 - Kurang',
+            3: '3 / 5 - Cukup',
+            4: '4 / 5 - Puas',
+            5: '5 / 5 - Sangat Puas'
+        };
+
+        pickers.forEach(function (wrap) {
+            var input = wrap.querySelector('[data-star-input]');
+            var labelEl = wrap.querySelector('[data-star-label]');
+            var buttons = wrap.querySelectorAll('.star-picker-btn');
+            if (!input || !buttons.length) return;
+
+            var render = function (activeVal, previewVal) {
+                var val = Math.max(1, Math.min(5, parseInt(activeVal, 10) || 5));
+                var shown = previewVal || val;
+                buttons.forEach(function (btn) {
+                    var bVal = parseInt(btn.getAttribute('data-value'), 10);
+                    btn.classList.toggle('is-active', bVal <= val);
+                    btn.classList.toggle('is-preview', previewVal ? bVal <= previewVal : false);
+                    btn.setAttribute('aria-checked', bVal === val ? 'true' : 'false');
+                });
+                if (labelEl) {
+                    labelEl.textContent = labels[shown] || (shown + ' / 5');
+                }
+            };
+
+            render(input.value, 0);
+
+            buttons.forEach(function (btn) {
+                btn.addEventListener('mouseenter', function () {
+                    render(input.value, parseInt(this.getAttribute('data-value'), 10));
+                });
+                btn.addEventListener('click', function () {
+                    input.value = this.getAttribute('data-value');
+                    render(input.value, 0);
+                });
+                btn.addEventListener('keydown', function (e) {
+                    var curr = parseInt(input.value, 10) || 5;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        input.value = String(Math.min(5, curr + 1));
+                        render(input.value, 0);
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        input.value = String(Math.max(1, curr - 1));
+                        render(input.value, 0);
+                    }
+                });
+            });
+
+            wrap.addEventListener('mouseleave', function () {
+                render(input.value, 0);
+            });
+
+            input.addEventListener('star:sync', function () {
+                render(input.value, 0);
+            });
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         initThemeToggle();
         initStagger();
@@ -398,5 +429,6 @@
         initWhatsAppPopover();
         initProgressBars();
         initFormFeedback();
+        initStarPickers();
     });
 })();

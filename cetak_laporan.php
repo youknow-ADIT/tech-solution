@@ -35,6 +35,8 @@ if ($single_id > 0) {
     $filter_layanan = $_GET['layanan'] ?? '';
     $filter_status = $_GET['status'] ?? '';
     $search_query = trim($_GET['q'] ?? '');
+    $tgl_awal = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tgl_awal'] ?? '') ? $_GET['tgl_awal'] : '';
+    $tgl_akhir = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tgl_akhir'] ?? '') ? $_GET['tgl_akhir'] : '';
 
     $sql = "SELECT * FROM `laporan_servis` WHERE 1=1";
     $params = [];
@@ -56,6 +58,18 @@ if ($single_id > 0) {
             $params[] = $filter_status;
             $types .= "s";
         }
+    }
+
+    if ($tgl_awal !== '') {
+        $sql .= " AND DATE(`tanggal_masuk`) >= ?";
+        $params[] = $tgl_awal;
+        $types .= "s";
+    }
+
+    if ($tgl_akhir !== '') {
+        $sql .= " AND DATE(`tanggal_masuk`) <= ?";
+        $params[] = $tgl_akhir;
+        $types .= "s";
     }
 
     if (!empty($search_query)) {

@@ -45,6 +45,7 @@ CREATE TABLE `laporan_servis` (
   `tanggal_masuk` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `tanggal_selesai` DATETIME NULL,
   `catatan` TEXT NULL,
+  `foto_unit` VARCHAR(255) NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -89,6 +90,7 @@ CREATE TABLE `artikel_tips` (
   `judul` VARCHAR(180) NOT NULL,
   `ringkasan` TEXT NOT NULL,
   `isi` TEXT NOT NULL,
+  `gambar` VARCHAR(255) NULL,
   `aktif` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -103,6 +105,7 @@ CREATE TABLE `pengaturan_web` (
 DROP TABLE IF EXISTS `ulasan_pelanggan`;
 CREATE TABLE `ulasan_pelanggan` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `kode_tiket` VARCHAR(40) NULL,
   `nama_pelanggan` VARCHAR(100) NOT NULL,
   `perangkat_layanan` VARCHAR(120) NOT NULL,
   `rating` TINYINT NOT NULL DEFAULT 5,
@@ -118,6 +121,17 @@ CREATE TABLE `mitra_kerjasama` (
   `nama_mitra` VARCHAR(120) NOT NULL,
   `bidang_kerjasama` VARCHAR(120) NOT NULL,
   `keterangan` VARCHAR(180) NULL,
+  `logo` VARCHAR(255) NULL,
+  `urutan` INT NOT NULL DEFAULT 1,
+  `aktif` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `faq_workshop`;
+CREATE TABLE `faq_workshop` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `pertanyaan` VARCHAR(220) NOT NULL,
+  `jawaban` TEXT NOT NULL,
   `urutan` INT NOT NULL DEFAULT 1,
   `aktif` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP

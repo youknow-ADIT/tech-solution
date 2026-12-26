@@ -7,7 +7,7 @@ $page_title = 'Booking Servis Komputer & Jaringan - Tech Solution';
 $active_menu = 'layanan';
 
 $packages = getServicePackages($conn);
-$faqs = getWorkshopFaqs();
+$faqs = getWorkshopFaqs($conn);
 
 $selected_paket_id = trim($_GET['paket'] ?? '');
 $prefill_layanan = 'Komputer';
@@ -40,22 +40,30 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
         if (empty($nama) || empty($hp) || empty($perangkat) || empty($keluhan)) {
             $booking_error = 'Harap isi nama, nomor WhatsApp/HP, jenis perangkat, dan keluhannya.';
         } else {
-            $tiket_baru = generateUniqueTicketCode($conn);
-            $status_awal = 'Diserahkan';
-            $teknisi_default = 'Belum Ditentukan';
-            $biaya_default = 0;
-
-            $stmt = $conn->prepare("INSERT INTO `laporan_servis` 
-                (`kode_tiket`, `nama_pelanggan`, `no_hp`, `alamat`, `jenis_layanan`, `tipe_perangkat`, `keluhan`, `biaya`, `status`, `teknisi_nama`, `tanggal_masuk`) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
-            $stmt->bind_param("sssssssdss", $tiket_baru, $nama, $hp, $alamat, $layanan, $perangkat, $keluhan, $biaya_default, $status_awal, $teknisi_default);
-
-            if ($stmt->execute()) {
-                $booking_success = true;
+            $upload_err = '';
+            $foto_unit = handleServicePhotoUpload('foto_unit', $upload_err);
+            if ($upload_err !== '') {
+                $booking_error = $upload_err;
             } else {
-                $booking_error = 'Gagal menyimpan tiket ke database. Silakan coba lagi atau chat WhatsApp kami.';
+                $tiket_baru = generateUniqueTicketCode($conn);
+                $status_awal = 'Diserahkan';
+                $teknisi_default = 'Belum Ditentukan';
+                $biaya_default = 0;
+                $foto_val = $foto_unit ?? '';
+
+                $stmt = $conn->prepare("INSERT INTO `laporan_servis` 
+                    (`kode_tiket`, `nama_pelanggan`, `no_hp`, `alamat`, `jenis_layanan`, `tipe_perangkat`, `keluhan`, `biaya`, `status`, `teknisi_nama`, `foto_unit`, `tanggal_masuk`) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+                $stmt->bind_param("sssssssdsss", $tiket_baru, $nama, $hp, $alamat, $layanan, $perangkat, $keluhan, $biaya_default, $status_awal, $teknisi_default, $foto_val);
+
+                if ($stmt->execute()) {
+                    $booking_success = true;
+                } else {
+                    if ($foto_val !== '') deleteServicePhotoFile($foto_val);
+                    $booking_error = 'Gagal menyimpan tiket ke database. Silakan coba lagi atau chat WhatsApp kami.';
+                }
+                $stmt->close();
             }
-            $stmt->close();
         }
     }
 }
@@ -89,7 +97,7 @@ require 'partials/public_header.php';
                         <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
                             <div>
                                 <h2 class="h5 fw-bold mb-1"><i class="bi bi-check-circle-fill me-2" aria-hidden="true"></i>Pendaftaran Berhasil Dikirim</h2>
-                                <p class="mb-2 small">Simpan nomor tiket servis Anda: <strong class="badge bg-dark fs-6 font-monospace px-3 py-2"><?= htmlspecialchars($tiket_baru); ?></strong></p>
+                                <p class="mb-2 small">Simpan nomor tiket servis Anda: <strong class="badge pill-token border border-theme fs-6 font-monospace px-3 py-2"><?= htmlspecialchars($tiket_baru); ?></strong></p>
                                 <p class="small mb-0">Data sudah masuk ke sistem teknisi. Gunakan kode tiket tersebut di menu Cek Servis atau konfirmasi lewat WhatsApp.</p>
                             </div>
                             <div class="d-flex flex-wrap gap-2">
@@ -113,7 +121,7 @@ require 'partials/public_header.php';
                             <h2 class="h4 fw-extrabold mb-1">Form Pendaftaran Servis</h2>
                             <p class="text-muted-theme small mb-4">Tanda (*) wajib diisi agar teknisi mudah menghubungi Anda.</p>
 
-                            <form method="POST" action="layanan.php#form-booking" data-loading-text="Mengirim Tiket...">
+                            <form method="POST" action="layanan.php#form-booking" enctype="multipart/form-data" data-loading-text="Mengirim Tiket...">
                                 <?= csrfField(); ?>
                                 <input type="hidden" name="action" value="booking_servis">
 
@@ -144,6 +152,11 @@ require 'partials/public_header.php';
                                     <div class="col-12">
                                         <label for="book_alamat" class="form-label small fw-bold">Alamat / Lokasi (Opsional untuk panggilan)</label>
                                         <input type="text" id="book_alamat" name="alamat" class="form-control" placeholder="Isi alamat jika teknisi perlu datang ke lokasi">
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="book_foto" class="form-label small fw-bold">Foto Kondisi Perangkat / Masalah (Opsional)</label>
+                                        <input type="file" id="book_foto" name="foto_unit" class="form-control" accept=".png,.jpg,.jpeg,.webp">
+                                        <small class="text-muted-theme d-block mt-1">Format PNG, JPG, atau WEBP maks 3 MB agar teknisi mendapat gambaran awal.</small>
                                     </div>
                                     <div class="col-12 pt-2">
                                         <button type="submit" class="btn btn-primary btn-lg rounded-pill w-100 fw-bold">

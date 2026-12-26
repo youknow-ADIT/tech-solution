@@ -82,9 +82,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             document.documentElement.classList.add('motion-ready');
             try {
                 var saved = localStorage.getItem('tech_theme');
-                if (saved === 'dark' || saved === 'light') {
-                    document.documentElement.setAttribute('data-theme', saved);
-                }
+                var resolved = (saved === 'dark' || saved === 'light')
+                    ? saved
+                    : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', resolved);
+                document.documentElement.setAttribute('data-bs-theme', resolved);
             } catch (e) {}
         })();
     </script>

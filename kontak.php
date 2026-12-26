@@ -84,6 +84,29 @@ require 'partials/public_header.php';
                         </div>
                     </div>
                 </div>
+
+                <!-- Peta Lokasi Workshop -->
+                <div class="surface-card border rounded-4 p-4 mt-4 stagger-item">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div>
+                            <h2 class="h5 fw-bold mb-1">Peta Lokasi Workshop</h2>
+                            <p class="text-muted-theme small mb-0"><?= htmlspecialchars(TECH_ADDRESS); ?></p>
+                        </div>
+                        <a href="<?= htmlspecialchars(TECH_MAPS_LINK); ?>" target="_blank" rel="noopener" class="btn btn-outline-primary rounded-pill px-4 fw-semibold">
+                            <i class="bi bi-map me-2" aria-hidden="true"></i> Buka di Google Maps
+                        </a>
+                    </div>
+                    <?php if (isValidGoogleMapsEmbed(TECH_MAPS_EMBED)): ?>
+                        <div class="ratio ratio-21x9 rounded-4 overflow-hidden border border-theme" style="min-height: 260px;">
+                            <iframe
+                                src="<?= htmlspecialchars(TECH_MAPS_EMBED); ?>"
+                                title="Peta Lokasi Workshop <?= htmlspecialchars(TECH_BRAND_NAME); ?>"
+                                loading="lazy"
+                                referrerpolicy="no-referrer-when-downgrade"
+                                style="border:0;"></iframe>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
         </section>
     </main>

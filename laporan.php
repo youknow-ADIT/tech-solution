@@ -5,10 +5,11 @@ require_once 'auth.php';
 // Pastikan user sudah login melalui session
 checkAuth();
 
-// Penanganan Filter & Pencarian
 $filter_layanan = $_GET['layanan'] ?? '';
 $filter_status = $_GET['status'] ?? '';
 $search_query = trim($_GET['q'] ?? '');
+$tgl_awal = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tgl_awal'] ?? '') ? $_GET['tgl_awal'] : '';
+$tgl_akhir = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tgl_akhir'] ?? '') ? $_GET['tgl_akhir'] : '';
 
 // Membangun query SQL dinamis
 $sql = "SELECT * FROM `laporan_servis` WHERE 1=1";
@@ -33,6 +34,18 @@ if (!empty($filter_status)) {
     }
 }
 
+if ($tgl_awal !== '') {
+    $sql .= " AND DATE(`tanggal_masuk`) >= ?";
+    $params[] = $tgl_awal;
+    $types .= "s";
+}
+
+if ($tgl_akhir !== '') {
+    $sql .= " AND DATE(`tanggal_masuk`) <= ?";
+    $params[] = $tgl_akhir;
+    $types .= "s";
+}
+
 if (!empty($search_query)) {
     $sql .= " AND (`kode_tiket` LIKE ? OR `nama_pelanggan` LIKE ? OR `no_hp` LIKE ? OR `tipe_perangkat` LIKE ? OR `keluhan` LIKE ?)";
     $like_term = "%$search_query%";
@@ -53,6 +66,43 @@ if (!empty($params)) {
 $stmt->execute();
 $servis_list = $stmt->get_result();
 
+// Export CSV untuk Excel / pembukuan
+if (($_GET['export'] ?? '') === 'csv') {
+    $safeCell = function ($v) {
+        $s = (string) $v;
+        if ($s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $s;
+        }
+        return $s;
+    };
+
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="rekap-servis-tech-solution-' . date('Ymd-Hi') . '.csv"');
+    echo "\xEF\xBB\xBF";
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['Kode Tiket', 'Tgl Masuk', 'Tgl Selesai', 'Pelanggan', 'No HP', 'Alamat', 'Kategori', 'Perangkat', 'Keluhan', 'Tindakan', 'Teknisi', 'Biaya (Rp)', 'Status', 'Catatan']);
+    while ($csv_row = $servis_list->fetch_assoc()) {
+        fputcsv($out, [
+            $safeCell($csv_row['kode_tiket']),
+            $safeCell($csv_row['tanggal_masuk']),
+            $safeCell($csv_row['tanggal_selesai'] ?? ''),
+            $safeCell($csv_row['nama_pelanggan']),
+            $safeCell($csv_row['no_hp']),
+            $safeCell($csv_row['alamat'] ?? ''),
+            $safeCell($csv_row['jenis_layanan']),
+            $safeCell($csv_row['tipe_perangkat']),
+            $safeCell($csv_row['keluhan']),
+            $safeCell($csv_row['tindakan'] ?? ''),
+            $safeCell($csv_row['teknisi_nama'] ?? ''),
+            floatval($csv_row['biaya']),
+            $safeCell($csv_row['status']),
+            $safeCell($csv_row['catatan'] ?? ''),
+        ]);
+    }
+    fclose($out);
+    exit();
+}
+
 // Menghitung statistik untuk Dashboard KPI
 $stat_total = $conn->query("SELECT COUNT(*) as total FROM `laporan_servis`")->fetch_assoc()['total'] ?? 0;
 $stat_komputer = $conn->query("SELECT COUNT(*) as total FROM `laporan_servis` WHERE `jenis_layanan` = 'Komputer'")->fetch_assoc()['total'] ?? 0;
@@ -71,9 +121,11 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
             document.documentElement.classList.add('motion-ready');
             try {
                 var saved = localStorage.getItem('tech_theme');
-                if (saved === 'dark' || saved === 'light') {
-                    document.documentElement.setAttribute('data-theme', saved);
-                }
+                var resolved = (saved === 'dark' || saved === 'light')
+                    ? saved
+                    : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', resolved);
+                document.documentElement.setAttribute('data-bs-theme', resolved);
             } catch (e) {}
         })();
     </script>
@@ -146,7 +198,7 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                         <div class="fw-bold small"><?= htmlspecialchars($_SESSION['nama'] ?? 'User'); ?></div>
                         <span class="badge pill-token text-uppercase" style="font-size: 0.7rem;"><?= htmlspecialchars($_SESSION['role'] ?? 'Teknisi'); ?></span>
                     </div>
-                    <a href="logout.php" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1 rounded-pill px-3">
+                    <a href="logout.php" class="btn btn-soft-danger btn-sm d-flex align-items-center gap-1 rounded-pill px-3 fw-semibold">
                         <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Keluar
                     </a>
                 </div>
@@ -184,6 +236,11 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                     <i class="bi bi-shield-exclamation me-2" aria-hidden="true"></i> Permintaan ditolak demi keamanan sesi. Silakan coba lagi dari tombol aksi.
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup peringatan"></button>
                 </div>
+            <?php elseif ($_GET['status_msg'] === 'upload_error'): ?>
+                <div class="alert alert-danger alert-dismissible fade show rounded-3 shadow-sm" role="alert">
+                    <i class="bi bi-image me-2" aria-hidden="true"></i> Gagal mengunggah foto perangkat. Pastikan format PNG/JPG/WEBP maksimal 3 MB.
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup peringatan"></button>
+                </div>
             <?php endif; ?>
         <?php endif; ?>
 
@@ -196,11 +253,14 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                 <p class="text-muted small mb-0">Manajemen perbaikan komputer, instalasi jaringan, dan monitoring status teknisi.</p>
             </div>
             <div class="d-flex flex-wrap gap-2 stagger-item">
-                <button type="button" class="btn btn-primary d-flex align-items-center gap-2 rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalTambahServis">
+                <button type="button" class="btn btn-primary d-flex align-items-center gap-2 rounded-pill px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalTambahServis">
                     <i class="bi bi-plus-circle-fill" aria-hidden="true"></i> Tambah Servis Masuk
                 </button>
-                <a href="cetak_laporan.php?layanan=<?= urlencode($filter_layanan); ?>&status=<?= urlencode($filter_status); ?>&q=<?= urlencode($search_query); ?>" target="_blank" class="btn btn-outline-secondary d-flex align-items-center gap-2 rounded-pill px-3">
-                    <i class="bi bi-printer-fill" aria-hidden="true"></i> Cetak Rekap Laporan (A4)
+                <a href="cetak_laporan.php?layanan=<?= urlencode($filter_layanan); ?>&status=<?= urlencode($filter_status); ?>&q=<?= urlencode($search_query); ?>&tgl_awal=<?= urlencode($tgl_awal); ?>&tgl_akhir=<?= urlencode($tgl_akhir); ?>" target="_blank" class="btn btn-outline-theme d-flex align-items-center gap-2 rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-printer-fill" aria-hidden="true"></i> Cetak Rekap A4
+                </a>
+                <a href="laporan.php?export=csv&layanan=<?= urlencode($filter_layanan); ?>&status=<?= urlencode($filter_status); ?>&q=<?= urlencode($search_query); ?>&tgl_awal=<?= urlencode($tgl_awal); ?>&tgl_akhir=<?= urlencode($tgl_akhir); ?>" class="btn btn-outline-primary d-flex align-items-center gap-2 rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-file-earmark-spreadsheet-fill" aria-hidden="true"></i> Export Excel (CSV)
                 </a>
             </div>
         </div>
@@ -269,42 +329,52 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
         <div class="card border-0 rounded-4 shadow-sm mb-4">
             <div class="card-body p-3">
                 <form method="GET" action="laporan.php" class="row g-2 align-items-center">
-                    <div class="col-md-3">
+                    <div class="col-lg-3 col-md-6">
                         <label for="filter_q" class="visually-hidden">Cari tiket, pelanggan, atau keluhan</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search" aria-hidden="true"></i></span>
+                            <span class="input-group-text border-end-0 text-muted"><i class="bi bi-search" aria-hidden="true"></i></span>
                             <input type="text" id="filter_q" name="q" value="<?= htmlspecialchars($search_query); ?>" class="form-control border-start-0 ps-0" placeholder="Cari tiket, pelanggan, keluhan...">
                         </div>
                     </div>
 
-                    <div class="col-md-3">
+                    <div class="col-lg-2 col-md-6">
                         <label for="filter_layanan" class="visually-hidden">Filter Kategori Layanan</label>
                         <select id="filter_layanan" name="layanan" class="form-select">
-                            <option value="">Semua Kategori (Komputer &amp; Jaringan)</option>
-                            <option value="Komputer" <?= $filter_layanan === 'Komputer' ? 'selected' : ''; ?>>Hanya Servis Komputer</option>
-                            <option value="Jaringan" <?= $filter_layanan === 'Jaringan' ? 'selected' : ''; ?>>Hanya Instalasi Jaringan</option>
+                            <option value="">Semua Kategori</option>
+                            <option value="Komputer" <?= $filter_layanan === 'Komputer' ? 'selected' : ''; ?>>Komputer &amp; Laptop</option>
+                            <option value="Jaringan" <?= $filter_layanan === 'Jaringan' ? 'selected' : ''; ?>>Jaringan &amp; WiFi</option>
                         </select>
                     </div>
 
-                    <div class="col-md-3">
+                    <div class="col-lg-2 col-md-4">
                         <label for="filter_status" class="visually-hidden">Filter Status Servis</label>
                         <select id="filter_status" name="status" class="form-select">
-                            <option value="">Semua Status Servis</option>
-                            <option value="Diserahkan" <?= ($filter_status === 'Diserahkan' || $filter_status === 'Antrian') ? 'selected' : ''; ?>>1. Diserahkan / Antrian</option>
-                            <option value="Pengecekan & Diagnosis" <?= $filter_status === 'Pengecekan & Diagnosis' ? 'selected' : ''; ?>>2. Pengecekan &amp; Diagnosis</option>
-                            <option value="Proses Pengerjaan" <?= ($filter_status === 'Proses Pengerjaan' || $filter_status === 'Sedang Dikerjakan') ? 'selected' : ''; ?>>3. Proses Pengerjaan</option>
-                            <option value="Menunggu Sparepart" <?= $filter_status === 'Menunggu Sparepart' ? 'selected' : ''; ?>>3.1 Menunggu Sparepart</option>
+                            <option value="">Semua Status</option>
+                            <option value="Diserahkan" <?= ($filter_status === 'Diserahkan' || $filter_status === 'Antrian') ? 'selected' : ''; ?>>1. Diserahkan</option>
+                            <option value="Pengecekan & Diagnosis" <?= $filter_status === 'Pengecekan & Diagnosis' ? 'selected' : ''; ?>>2. Diagnosis</option>
+                            <option value="Proses Pengerjaan" <?= ($filter_status === 'Proses Pengerjaan' || $filter_status === 'Sedang Dikerjakan') ? 'selected' : ''; ?>>3. Pengerjaan</option>
+                            <option value="Menunggu Sparepart" <?= $filter_status === 'Menunggu Sparepart' ? 'selected' : ''; ?>>3.1 Sparepart</option>
                             <option value="Pengujian (QC)" <?= $filter_status === 'Pengujian (QC)' ? 'selected' : ''; ?>>4. Pengujian (QC)</option>
-                            <option value="Selesai" <?= $filter_status === 'Selesai' ? 'selected' : ''; ?>>5. Selesai (Siap Diambil)</option>
+                            <option value="Selesai" <?= $filter_status === 'Selesai' ? 'selected' : ''; ?>>5. Selesai</option>
                             <option value="Dibatalkan" <?= $filter_status === 'Dibatalkan' ? 'selected' : ''; ?>>Dibatalkan</option>
                         </select>
                     </div>
 
-                    <div class="col-md-3 d-flex gap-2">
-                        <button type="submit" class="btn btn-primary rounded-3 w-100">
-                            <i class="bi bi-funnel-fill me-1" aria-hidden="true"></i> Filter Data
+                    <div class="col-6 col-lg-1-5 col-md-4" style="min-width: 145px; flex: 1 0 140px;">
+                        <label for="filter_tgl_awal" class="visually-hidden">Dari Tanggal</label>
+                        <input type="date" id="filter_tgl_awal" name="tgl_awal" value="<?= htmlspecialchars($tgl_awal); ?>" class="form-control" title="Dari tanggal masuk">
+                    </div>
+
+                    <div class="col-6 col-lg-1-5 col-md-4" style="min-width: 145px; flex: 1 0 140px;">
+                        <label for="filter_tgl_akhir" class="visually-hidden">Sampai Tanggal</label>
+                        <input type="date" id="filter_tgl_akhir" name="tgl_akhir" value="<?= htmlspecialchars($tgl_akhir); ?>" class="form-control" title="Sampai tanggal masuk">
+                    </div>
+
+                    <div class="col-lg-2 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary rounded-pill w-100 fw-semibold">
+                            <i class="bi bi-funnel-fill me-1" aria-hidden="true"></i> Filter
                         </button>
-                        <a href="laporan.php" class="btn btn-outline-secondary rounded-3" title="Reset Filter" aria-label="Reset filter pencarian">
+                        <a href="laporan.php" class="btn btn-outline-theme rounded-pill px-3" title="Reset Filter" aria-label="Reset filter pencarian">
                             <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
                         </a>
                     </div>
@@ -376,13 +446,22 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                                     </td>
 
                                     <!-- Tipe Perangkat & Keluhan -->
-                                    <td style="min-width: 210px; max-width: 280px;">
-                                        <div class="fw-semibold text-dark">
-                                            <?= htmlspecialchars($row['tipe_perangkat']); ?>
+                                    <td style="min-width: 220px; max-width: 300px;">
+                                        <div class="d-flex align-items-start gap-2">
+                                            <?php if (!empty($row['foto_unit'])): ?>
+                                                <a href="<?= htmlspecialchars($row['foto_unit']); ?>" target="_blank" title="Lihat foto unit" aria-label="Lihat foto perangkat <?= htmlspecialchars($row['tipe_perangkat']); ?>">
+                                                    <img src="<?= htmlspecialchars($row['foto_unit']); ?>" alt="Foto unit <?= htmlspecialchars($row['kode_tiket']); ?>" width="44" height="44" class="service-thumb-mini">
+                                                </a>
+                                            <?php endif; ?>
+                                            <div class="min-w-0">
+                                                <div class="fw-semibold text-dark">
+                                                    <?= htmlspecialchars($row['tipe_perangkat']); ?>
+                                                </div>
+                                                <small class="text-muted d-block mt-1">
+                                                    <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i><?= htmlspecialchars($row['keluhan']); ?>
+                                                </small>
+                                            </div>
                                         </div>
-                                        <small class="text-muted d-block mt-1">
-                                            <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i><?= htmlspecialchars($row['keluhan']); ?>
-                                        </small>
                                     </td>
 
                                     <!-- Tindakan & Teknisi -->
@@ -424,14 +503,27 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
 
                                     <!-- Tombol Aksi -->
                                     <td class="text-center pe-4">
-                                        <div class="btn-group btn-group-sm">
+                                        <?php
+                                            $wa_hp = preg_replace('/^0/', '62', preg_replace('/[^0-9]/', '', $row['no_hp']));
+                                            $wa_msg = "Halo " . $row['nama_pelanggan'] . ", info dari " . TECH_BRAND_NAME . " terkait tiket " . $row['kode_tiket'] . " (" . $row['tipe_perangkat'] . "): status saat ini '" . $row['status'] . "'";
+                                            if (floatval($row['biaya']) > 0) {
+                                                $wa_msg .= ", biaya Rp " . number_format($row['biaya'], 0, ',', '.');
+                                            }
+                                            $wa_msg .= ". Terima kasih.";
+                                        ?>
+                                        <div class="action-dock">
                                             <!-- Tombol Lihat Tampilan Tracking Pelanggan -->
-                                            <a href="tracking.php?q=<?= urlencode($row['kode_tiket']); ?>" target="_blank" class="btn btn-outline-info" title="Lihat Tampilan Tracking Pelanggan" aria-label="Lihat tracking tiket <?= htmlspecialchars($row['kode_tiket']); ?>">
+                                            <a href="tracking.php?q=<?= urlencode($row['kode_tiket']); ?>" target="_blank" class="btn-action btn-action-view" title="Lihat Tampilan Tracking Pelanggan" aria-label="Lihat tracking tiket <?= htmlspecialchars($row['kode_tiket']); ?>">
                                                 <i class="bi bi-eye" aria-hidden="true"></i>
                                             </a>
 
+                                            <!-- Tombol Kabari Pelanggan via WhatsApp -->
+                                            <a href="https://wa.me/<?= $wa_hp; ?>?text=<?= rawurlencode($wa_msg); ?>" target="_blank" rel="noopener" class="btn-action btn-action-wa" title="Kabari Pelanggan via WhatsApp" aria-label="Kirim pesan WhatsApp ke <?= htmlspecialchars($row['nama_pelanggan']); ?>">
+                                                <i class="bi bi-whatsapp" aria-hidden="true"></i>
+                                            </a>
+
                                             <!-- Tombol Edit / Update Status -->
-                                            <button type="button" class="btn btn-outline-primary" 
+                                            <button type="button" class="btn-action btn-action-edit" 
                                                     title="Update Status Servis"
                                                     aria-label="Update status tiket <?= htmlspecialchars($row['kode_tiket']); ?>"
                                                     data-bs-toggle="modal" 
@@ -447,17 +539,18 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                                                     data-biaya="<?= $row['biaya']; ?>"
                                                     data-status="<?= htmlspecialchars(canonicalStatusOption($row['status'])); ?>"
                                                     data-teknisi="<?= htmlspecialchars($row['teknisi_nama'] ?? ''); ?>"
-                                                    data-catatan="<?= htmlspecialchars($row['catatan'] ?? ''); ?>">
+                                                    data-catatan="<?= htmlspecialchars($row['catatan'] ?? ''); ?>"
+                                                    data-foto="<?= htmlspecialchars($row['foto_unit'] ?? ''); ?>">
                                                 <i class="bi bi-pencil-square" aria-hidden="true"></i>
                                             </button>
 
                                             <!-- Tombol Cetak Tanda Terima / Nota -->
-                                            <a href="cetak_laporan.php?id=<?= $row['id']; ?>" target="_blank" class="btn btn-outline-dark" title="Cetak Nota / Tanda Terima" aria-label="Cetak nota tiket <?= htmlspecialchars($row['kode_tiket']); ?>">
+                                            <a href="cetak_laporan.php?id=<?= $row['id']; ?>" target="_blank" class="btn-action btn-action-print" title="Cetak Nota / Tanda Terima" aria-label="Cetak nota tiket <?= htmlspecialchars($row['kode_tiket']); ?>">
                                                 <i class="bi bi-printer" aria-hidden="true"></i>
                                             </a>
 
                                             <!-- Tombol Hapus (Modal Aman) -->
-                                            <button type="button" class="btn btn-outline-danger" 
+                                            <button type="button" class="btn-action btn-action-delete" 
                                                     title="Hapus Data Servis"
                                                     aria-label="Hapus tiket <?= htmlspecialchars($row['kode_tiket']); ?>"
                                                     data-bs-toggle="modal" 
@@ -496,7 +589,7 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <form method="POST" action="simpan_servis.php">
+                <form method="POST" action="simpan_servis.php" enctype="multipart/form-data">
                     <?= csrfField(); ?>
                     <div class="modal-body p-4">
                         <div class="row g-3">
@@ -535,6 +628,11 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                                 <label class="form-label small fw-bold">Estimasi Biaya Awal (Rp)</label>
                                 <input type="number" name="biaya" class="form-control" value="0" min="0" step="1000">
                             </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Foto Kondisi Unit (Opsional)</label>
+                                <input type="file" name="foto_unit" class="form-control" accept=".png,.jpg,.jpeg,.webp">
+                                <small class="text-muted-theme d-block mt-1">Format PNG, JPG, atau WEBP maks 3 MB.</small>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-top-0 pt-0">
@@ -558,7 +656,7 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <form method="POST" action="update_servis.php">
+                <form method="POST" action="update_servis.php" enctype="multipart/form-data">
                     <?= csrfField(); ?>
                     <input type="hidden" name="id" id="edit_id">
                     <div class="modal-body p-4">
@@ -605,6 +703,19 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                                 <label class="form-label small fw-bold">Catatan Tambahan / Garansi</label>
                                 <input type="text" name="catatan" id="edit_catatan" class="form-control" placeholder="Contoh: Garansi servis 30 hari">
                             </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Foto Unit / Hasil Pengerjaan (Opsional)</label>
+                                <div class="d-flex align-items-center gap-3 mb-2">
+                                    <a href="#" id="edit_foto_link" target="_blank" class="d-none">
+                                        <img id="edit_foto_preview" src="" alt="Foto unit servis" width="44" height="44" class="service-thumb-mini">
+                                    </a>
+                                    <input type="file" name="foto_unit" class="form-control" accept=".png,.jpg,.jpeg,.webp">
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="hapus_foto" id="edit_hapus_foto">
+                                    <label class="form-check-label small text-muted-theme" for="edit_hapus_foto">Hapus foto perangkat saat ini</label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-top-0 pt-0">
@@ -633,7 +744,7 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                     <input type="hidden" name="id" id="hapus_id">
                     <div class="modal-body p-4">
                         <p class="mb-2">Apakah Anda yakin ingin menghapus data servis ini secara permanen?</p>
-                        <div class="p-3 bg-light rounded-3 border">
+                        <div class="p-3 surface-alt rounded-3 border">
                             <div class="small text-muted mb-1">Nomor Tiket: <strong id="hapus_tiket_label" class="font-monospace text-dark fs-6"></strong></div>
                             <div class="small text-muted">Pelanggan: <strong id="hapus_pelanggan_label" class="text-dark"></strong></div>
                         </div>
@@ -669,6 +780,21 @@ $stat_pendapatan = $conn->query("SELECT SUM(biaya) as total FROM `laporan_servis
                     document.getElementById('edit_tindakan').value = btn.getAttribute('data-tindakan');
                     document.getElementById('edit_biaya').value = btn.getAttribute('data-biaya');
                     document.getElementById('edit_catatan').value = btn.getAttribute('data-catatan');
+                    var fotoPath = btn.getAttribute('data-foto') || '';
+                    var fotoLink = document.getElementById('edit_foto_link');
+                    var fotoImg = document.getElementById('edit_foto_preview');
+                    document.getElementById('edit_hapus_foto').checked = false;
+                    if (fotoLink && fotoImg) {
+                        if (fotoPath) {
+                            fotoLink.href = fotoPath;
+                            fotoImg.src = fotoPath;
+                            fotoLink.classList.remove('d-none');
+                        } else {
+                            fotoLink.href = '#';
+                            fotoImg.src = '';
+                            fotoLink.classList.add('d-none');
+                        }
+                    }
                 });
             }
 

@@ -47,6 +47,15 @@ require 'partials/public_header.php';
                                 </div>
                                 <h2 class="h3 fw-extrabold mb-3"><?= htmlspecialchars($active_article['judul']); ?></h2>
                                 <p class="lead text-muted-theme fs-6 mb-4"><?= htmlspecialchars($active_article['ringkasan']); ?></p>
+                                <?php
+                                    $hero_img = trim($active_article['gambar'] ?? '');
+                                    $has_hero_img = $hero_img !== '' && !preg_match('/^\s*(javascript|data|vbscript):/i', $hero_img);
+                                ?>
+                                <?php if ($has_hero_img): ?>
+                                    <figure class="mb-4">
+                                        <img src="<?= htmlspecialchars($hero_img); ?>" alt="<?= htmlspecialchars($active_article['judul']); ?>" width="800" height="420" class="article-hero-photo">
+                                    </figure>
+                                <?php endif; ?>
                                 <hr class="border-theme my-4">
                                 <?php foreach ($active_article['isi'] as $paragraf): ?>
                                     <p class="mb-3 lh-lg"><?= htmlspecialchars($paragraf); ?></p>
@@ -62,28 +71,47 @@ require 'partials/public_header.php';
                         </div>
                     </div>
                 <?php else: ?>
-                    <!-- Filter Topik -->
+                    <!-- Filter Topik Dinamis dari Database -->
+                    <?php
+                        $article_categories = [];
+                        foreach ($articles as $art_cat_item) {
+                            $cat_name = trim($art_cat_item['kategori'] ?? '');
+                            if ($cat_name !== '' && !in_array($cat_name, $article_categories, true)) {
+                                $article_categories[] = $cat_name;
+                            }
+                        }
+                    ?>
                     <div class="d-flex flex-wrap gap-2 mb-4 stagger-item" data-filter-group data-filter-target="#blogGrid" role="group" aria-label="Filter topik artikel">
                         <button type="button" class="filter-pill is-active" data-filter="semua">Semua Topik</button>
-                        <button type="button" class="filter-pill" data-filter="Perawatan Laptop">Perawatan Laptop</button>
-                        <button type="button" class="filter-pill" data-filter="Upgrade Hardware">Upgrade Hardware</button>
-                        <button type="button" class="filter-pill" data-filter="Jaringan &amp; WiFi">Jaringan &amp; WiFi</button>
-                        <button type="button" class="filter-pill" data-filter="Tips Pengguna">Tips Pengguna</button>
+                        <?php foreach ($article_categories as $cat_label): ?>
+                            <button type="button" class="filter-pill" data-filter="<?= htmlspecialchars($cat_label); ?>"><?= htmlspecialchars($cat_label); ?></button>
+                        <?php endforeach; ?>
                     </div>
 
                     <div id="blogGrid" class="row g-4">
                         <?php foreach ($articles as $art): ?>
+                            <?php
+                                $cover_img = trim($art['gambar'] ?? '');
+                                $has_cover = $cover_img !== '' && !preg_match('/^\s*(javascript|data|vbscript):/i', $cover_img);
+                            ?>
                             <div class="col-md-6 stagger-item filter-card" data-cat="<?= htmlspecialchars($art['kategori']); ?>">
-                                <article class="surface-card bento-card border rounded-4 p-4 h-100 d-flex flex-column justify-content-between hover-card">
+                                <article class="surface-card bento-card border rounded-4 overflow-hidden h-100 d-flex flex-column justify-content-between hover-card">
                                     <div class="min-w-0">
-                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                                            <span class="badge pill-token rounded-pill px-3 py-1"><?= htmlspecialchars($art['kategori']); ?></span>
-                                            <span class="small text-muted-theme"><?= htmlspecialchars($art['tanggal']); ?> &bull; <?= htmlspecialchars($art['waktu_baca']); ?></span>
+                                        <?php if ($has_cover): ?>
+                                            <a href="blog.php?baca=<?= urlencode($art['slug']); ?>" class="d-block overflow-hidden border-bottom border-theme">
+                                                <img src="<?= htmlspecialchars($cover_img); ?>" alt="<?= htmlspecialchars($art['judul']); ?>" width="800" height="450" class="article-cover-thumb" loading="lazy">
+                                            </a>
+                                        <?php endif; ?>
+                                        <div class="p-4 pb-2">
+                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                                <span class="badge pill-token rounded-pill px-3 py-1"><?= htmlspecialchars($art['kategori']); ?></span>
+                                                <span class="small text-muted-theme"><?= htmlspecialchars($art['tanggal']); ?> &bull; <?= htmlspecialchars($art['waktu_baca']); ?></span>
+                                            </div>
+                                            <h2 class="h5 fw-bold mb-2"><?= htmlspecialchars($art['judul']); ?></h2>
+                                            <p class="text-muted-theme small mb-0"><?= htmlspecialchars($art['ringkasan']); ?></p>
                                         </div>
-                                        <h2 class="h5 fw-bold mb-2"><?= htmlspecialchars($art['judul']); ?></h2>
-                                        <p class="text-muted-theme small mb-3"><?= htmlspecialchars($art['ringkasan']); ?></p>
                                     </div>
-                                    <div>
+                                    <div class="p-4 pt-3">
                                         <a href="blog.php?baca=<?= urlencode($art['slug']); ?>" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
                                             Baca Selengkapnya <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
                                         </a>

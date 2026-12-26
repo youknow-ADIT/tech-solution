@@ -93,6 +93,8 @@ try {
     if (!defined('TECH_WHATSAPP_NUMBER')) define('TECH_WHATSAPP_NUMBER', $site_cfg['whatsapp'] ?? '6281360306866');
     if (!defined('TECH_EMAIL')) define('TECH_EMAIL', $site_cfg['email'] ?? 'aditya.pratama@pelitanusantara.ac.id');
     if (!defined('TECH_HOURS')) define('TECH_HOURS', $site_cfg['jam_buka'] ?? 'Senin - Sabtu: 08:30 - 20:00 WIB');
+    if (!defined('TECH_MAPS_LINK')) define('TECH_MAPS_LINK', $site_cfg['maps_link'] ?? 'https://maps.google.com/?q=Tanjung+Morawa,+Sumatera+Utara');
+    if (!defined('TECH_MAPS_EMBED')) define('TECH_MAPS_EMBED', $site_cfg['maps_embed'] ?? 'https://maps.google.com/maps?q=Tanjung+Morawa,+Sumatera+Utara&t=&z=14&ie=UTF8&iwloc=&output=embed');
 
 } catch (Exception $e) {
     tampilkanErrorKoneksi($e->getMessage());
@@ -159,16 +161,21 @@ function initDatabaseTables($conn) {
         `tanggal_masuk` DATETIME DEFAULT CURRENT_TIMESTAMP,
         `tanggal_selesai` DATETIME NULL,
         `catatan` TEXT NULL,
+        `foto_unit` VARCHAR(255) NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
     $conn->query($table_servis);
 
-    // Migrasi otomatis: Pastikan kolom status bertipe VARCHAR jika tabel lama masih menggunakan ENUM
+    // Migrasi otomatis: Pastikan kolom status bertipe VARCHAR dan foto_unit tersedia
     $col_check = $conn->query("SHOW COLUMNS FROM `laporan_servis` LIKE 'status'");
     if ($col_check && $col_info = $col_check->fetch_assoc()) {
         if (stripos($col_info['Type'], 'enum') !== false) {
             $conn->query("ALTER TABLE `laporan_servis` MODIFY `status` VARCHAR(50) NOT NULL DEFAULT 'Diserahkan'");
         }
+    }
+    $col_foto = @$conn->query("SHOW COLUMNS FROM `laporan_servis` LIKE 'foto_unit'");
+    if ($col_foto && $col_foto->num_rows === 0) {
+        @$conn->query("ALTER TABLE `laporan_servis` ADD COLUMN `foto_unit` VARCHAR(255) NULL AFTER `catatan`");
     }
 
     // Cek apakah user admin default sudah ada
@@ -228,9 +235,15 @@ function initDatabaseTables($conn) {
         `judul` VARCHAR(180) NOT NULL,
         `ringkasan` TEXT NOT NULL,
         `isi` TEXT NOT NULL,
+        `gambar` VARCHAR(255) NULL,
         `aktif` TINYINT(1) NOT NULL DEFAULT 1,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+
+    $col_art_img = @$conn->query("SHOW COLUMNS FROM `artikel_tips` LIKE 'gambar'");
+    if ($col_art_img && $col_art_img->num_rows === 0) {
+        @$conn->query("ALTER TABLE `artikel_tips` ADD COLUMN `gambar` VARCHAR(255) NULL AFTER `isi`");
+    }
 
     // Tabel CMS 3: Pengaturan Kontak & Workshop
     $conn->query("CREATE TABLE IF NOT EXISTS `pengaturan_web` (
@@ -242,6 +255,7 @@ function initDatabaseTables($conn) {
     // Tabel CMS 4: Rating & Komentar Pelanggan
     $conn->query("CREATE TABLE IF NOT EXISTS `ulasan_pelanggan` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `kode_tiket` VARCHAR(40) NULL,
         `nama_pelanggan` VARCHAR(100) NOT NULL,
         `perangkat_layanan` VARCHAR(120) NOT NULL,
         `rating` TINYINT NOT NULL DEFAULT 5,
@@ -251,12 +265,34 @@ function initDatabaseTables($conn) {
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
 
+    $col_ulasan_tiket = @$conn->query("SHOW COLUMNS FROM `ulasan_pelanggan` LIKE 'kode_tiket'");
+    if ($col_ulasan_tiket && $col_ulasan_tiket->num_rows === 0) {
+        @$conn->query("ALTER TABLE `ulasan_pelanggan` ADD COLUMN `kode_tiket` VARCHAR(40) NULL AFTER `id`");
+    }
+
     // Tabel CMS 5: Mitra / Klien yang Sudah Bekerja Sama
     $conn->query("CREATE TABLE IF NOT EXISTS `mitra_kerjasama` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
         `nama_mitra` VARCHAR(120) NOT NULL,
         `bidang_kerjasama` VARCHAR(120) NOT NULL,
         `keterangan` VARCHAR(180) NULL,
+        `logo` VARCHAR(255) NULL,
+        `urutan` INT NOT NULL DEFAULT 1,
+        `aktif` TINYINT(1) NOT NULL DEFAULT 1,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+
+    // Auto-migrasi kolom logo untuk database lama yang sudah terbuat
+    $col_logo = @$conn->query("SHOW COLUMNS FROM `mitra_kerjasama` LIKE 'logo'");
+    if ($col_logo && $col_logo->num_rows === 0) {
+        @$conn->query("ALTER TABLE `mitra_kerjasama` ADD COLUMN `logo` VARCHAR(255) NULL AFTER `keterangan`");
+    }
+
+    // Tabel CMS 6: Tanya Jawab (FAQ) Workshop
+    $conn->query("CREATE TABLE IF NOT EXISTS `faq_workshop` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `pertanyaan` VARCHAR(220) NOT NULL,
+        `jawaban` TEXT NOT NULL,
         `urutan` INT NOT NULL DEFAULT 1,
         `aktif` TINYINT(1) NOT NULL DEFAULT 1,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -285,38 +321,54 @@ function seedDefaultCmsData($conn) {
         $stmt->close();
     }
 
+    $art_seed_photos = [
+        'tanda-laptop-perlu-ganti-thermal-paste' => 'https://images.unsplash.com/photo-1705494833979-9377fbdee229?auto=format&fit=crop&w=900&q=80',
+        'upgrade-ssd-tanpa-install-ulang' => 'https://images.unsplash.com/photo-1672165407836-4c376e7d72c7?auto=format&fit=crop&w=900&q=80',
+        'cara-atasi-wifi-kantor-lambat-mikrotik' => 'https://images.unsplash.com/photo-1750711731797-25c3f2551ff8?auto=format&fit=crop&w=900&q=80',
+        'tips-aman-bawa-laptop-ke-tempat-servis' => 'https://images.unsplash.com/photo-1548094990-c16ca90f1f0d?auto=format&fit=crop&w=900&q=80',
+    ];
     $art_count = $conn->query("SELECT COUNT(*) AS c FROM `artikel_tips`")->fetch_assoc()['c'] ?? 0;
     if (intval($art_count) === 0) {
         $arts = [
-            ['tanda-laptop-perlu-ganti-thermal-paste', 'Perawatan Laptop', '20 Des 2026', '3 menit baca', '5 Tanda Laptop Harus Segera Dibersihkan & Ganti Thermal Paste', 'Kipas berisik, bodi panas berlebih, dan laptop tiba-tiba mati saat dipakai kerja berat sering berawal dari debu dan pasta pendingin yang mengering.', "Debu yang menumpuk di kisi-kisi kipas laptop menghambat pembuangan panas prosesor. Akibatnya suhu naik cepat meski hanya membuka browser atau rapat online.\n\nTanda paling umum yang perlu diperhatikan: suara kipas terdengar kencang terus-menerus, bagian keyboard terasa sangat panas, performa mendadak lambat, atau laptop mati sendiri saat render maupun main game.\n\nPembersihan debu heatsink dan penggantian thermal paste idealnya dilakukan setiap 12 sampai 18 bulan sekali agar umur prosesor lebih awet."],
-            ['upgrade-ssd-tanpa-install-ulang', 'Upgrade Hardware', '15 Des 2026', '4 menit baca', 'Laptop Masih Pakai Harddisk? Upgrade ke SSD Bisa Tanpa Hapus Data', 'Banyak pengguna ragu ganti ke SSD karena takut aplikasi kantor dan data berantakan. Padahal sistem lama bisa dipindahkan utuh lewat proses cloning.', "Harddisk mekanik (HDD) sering menjadi penyebab utama laptop terasa sangat lambat saat menyalakan Windows atau membuka file besar.\n\nDengan mengganti ke SSD SATA atau NVMe, waktu booting bisa turun menjadi belasan detik. Melalui metode cloning partisi yang sehat, seluruh sistem Windows, aplikasi kerja, hingga tata letak desktop dapat dipindahkan ke SSD baru tanpa format ulang.\n\nSebelum proses cloning, teknisi tetap memeriksa kondisi sektor disk dan memastikan kapasitas data sesuai ukuran SSD tujuan."],
-            ['cara-atasi-wifi-kantor-lambat-mikrotik', 'Jaringan & WiFi', '08 Des 2026', '4 menit baca', 'Internet Kantor Lambat Padahal Paket Besar? Ini Penyebab Umumnya', 'Satu perangkat yang mengunduh file besar atau update otomatis bisa menyedot seluruh bandwidth jika router bawaan belum diatur pembagian kecepatannya.', "Banyak kantor berlangganan internet berkecepatan tinggi tetapi tetap mengeluhkan koneksi tersendat saat jam kerja. Masalah ini sering berasal dari tidak adanya pengaturan lalu lintas data.\n\nDengan Router MikroTik, kecepatan dapat dibagi rata otomatis menggunakan Simple Queue atau PCQ, sehingga aktivitas upload/download satu orang tidak mengganggu pengguna lain yang sedang rapat video.\n\nMemisahkan jaringan WiFi tamu dan WiFi internal kantor juga membantu menjaga keamanan perangkat kerja sekaligus kestabilan sinyal."],
-            ['tips-aman-bawa-laptop-ke-tempat-servis', 'Tips Pengguna', '01 Des 2026', '3 menit baca', 'Hal yang Sebaiknya Dicek Sebelum Menyerahkan Laptop untuk Servis', 'Catat keluhan secara rinci, amankan charger bila tidak bermasalah, dan pastikan Anda menerima nomor tiket serta nota tanda terima resmi.', "Sebelum menyerahkan unit, catat gejala yang sering muncul: kapan error terjadi, apakah muncul layar biru, atau hanya bermasalah saat baterai tidak tercolok.\n\nPastikan tempat servis memberikan nomor tiket pelacakan dan tanda terima yang mencatat kelengkapan unit serta rincian garansi pengerjaan setelah selesai.\n\nDi Tech Solution, setiap perangkat yang masuk langsung tercatat pada sistem tiket agar Anda bisa memantau status pengerjaan maupun masa garansi langsung dari HP."],
+            ['tanda-laptop-perlu-ganti-thermal-paste', 'Perawatan Laptop', '20 Des 2026', '3 menit baca', '5 Tanda Laptop Harus Segera Dibersihkan & Ganti Thermal Paste', 'Kipas berisik, bodi panas berlebih, dan laptop tiba-tiba mati saat dipakai kerja berat sering berawal dari debu dan pasta pendingin yang mengering.', "Debu yang menumpuk di kisi-kisi kipas laptop menghambat pembuangan panas prosesor. Akibatnya suhu naik cepat meski hanya membuka browser atau rapat online.\n\nTanda paling umum yang perlu diperhatikan: suara kipas terdengar kencang terus-menerus, bagian keyboard terasa sangat panas, performa mendadak lambat, atau laptop mati sendiri saat render maupun main game.\n\nPembersihan debu heatsink dan penggantian thermal paste idealnya dilakukan setiap 12 sampai 18 bulan sekali agar umur prosesor lebih awet.", $art_seed_photos['tanda-laptop-perlu-ganti-thermal-paste']],
+            ['upgrade-ssd-tanpa-install-ulang', 'Upgrade Hardware', '15 Des 2026', '4 menit baca', 'Laptop Masih Pakai Harddisk? Upgrade ke SSD Bisa Tanpa Hapus Data', 'Banyak pengguna ragu ganti ke SSD karena takut aplikasi kantor dan data berantakan. Padahal sistem lama bisa dipindahkan utuh lewat proses cloning.', "Harddisk mekanik (HDD) sering menjadi penyebab utama laptop terasa sangat lambat saat menyalakan Windows atau membuka file besar.\n\nDengan mengganti ke SSD SATA atau NVMe, waktu booting bisa turun menjadi belasan detik. Melalui metode cloning partisi yang sehat, seluruh sistem Windows, aplikasi kerja, hingga tata letak desktop dapat dipindahkan ke SSD baru tanpa format ulang.\n\nSebelum proses cloning, teknisi tetap memeriksa kondisi sektor disk dan memastikan kapasitas data sesuai ukuran SSD tujuan.", $art_seed_photos['upgrade-ssd-tanpa-install-ulang']],
+            ['cara-atasi-wifi-kantor-lambat-mikrotik', 'Jaringan & WiFi', '08 Des 2026', '4 menit baca', 'Internet Kantor Lambat Padahal Paket Besar? Ini Penyebab Umumnya', 'Satu perangkat yang mengunduh file besar atau update otomatis bisa menyedot seluruh bandwidth jika router bawaan belum diatur pembagian kecepatannya.', "Banyak kantor berlangganan internet berkecepatan tinggi tetapi tetap mengeluhkan koneksi tersendat saat jam kerja. Masalah ini sering berasal dari tidak adanya pengaturan lalu lintas data.\n\nDengan Router MikroTik, kecepatan dapat dibagi rata otomatis menggunakan Simple Queue atau PCQ, sehingga aktivitas upload/download satu orang tidak mengganggu pengguna lain yang sedang rapat video.\n\nMemisahkan jaringan WiFi tamu dan WiFi internal kantor juga membantu menjaga keamanan perangkat kerja sekaligus kestabilan sinyal.", $art_seed_photos['cara-atasi-wifi-kantor-lambat-mikrotik']],
+            ['tips-aman-bawa-laptop-ke-tempat-servis', 'Tips Pengguna', '01 Des 2026', '3 menit baca', 'Hal yang Sebaiknya Dicek Sebelum Menyerahkan Laptop untuk Servis', 'Catat keluhan secara rinci, amankan charger bila tidak bermasalah, dan pastikan Anda menerima nomor tiket serta nota tanda terima resmi.', "Sebelum menyerahkan unit, catat gejala yang sering muncul: kapan error terjadi, apakah muncul layar biru, atau hanya bermasalah saat baterai tidak tercolok.\n\nPastikan tempat servis memberikan nomor tiket pelacakan dan tanda terima yang mencatat kelengkapan unit serta rincian garansi pengerjaan setelah selesai.\n\nDi Tech Solution, setiap perangkat yang masuk langsung tercatat pada sistem tiket agar Anda bisa memantau status pengerjaan maupun masa garansi langsung dari HP.", $art_seed_photos['tips-aman-bawa-laptop-ke-tempat-servis']],
         ];
-        $stmt = $conn->prepare("INSERT INTO `artikel_tips` (`slug`, `kategori`, `tanggal_tampil`, `waktu_baca`, `judul`, `ringkasan`, `isi`, `aktif`) VALUES (?, ?, ?, ?, ?, ?, ?, 1)");
+        $stmt = $conn->prepare("INSERT INTO `artikel_tips` (`slug`, `kategori`, `tanggal_tampil`, `waktu_baca`, `judul`, `ringkasan`, `isi`, `gambar`, `aktif`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)");
         foreach ($arts as $a) {
-            $stmt->bind_param("sssssss", $a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6]);
+            $stmt->bind_param("ssssssss", $a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6], $a[7]);
             $stmt->execute();
         }
         $stmt->close();
+    } else {
+        $up_art = $conn->prepare("UPDATE `artikel_tips` SET `gambar` = ? WHERE `slug` = ? AND (`gambar` IS NULL OR `gambar` = '')");
+        if ($up_art) {
+            foreach ($art_seed_photos as $slug_k => $img_url) {
+                $up_art->bind_param("ss", $img_url, $slug_k);
+                $up_art->execute();
+            }
+            $up_art->close();
+        }
     }
 
-    $cfg_count = $conn->query("SELECT COUNT(*) AS c FROM `pengaturan_web`")->fetch_assoc()['c'] ?? 0;
-    if (intval($cfg_count) === 0) {
-        $defaults = [
-            'brand_name' => 'TECH SOLUTION',
-            'alamat' => 'Tanjung Morawa - Sumatera Utara',
-            'telepon' => '0813 6030 6866',
-            'whatsapp' => '6281360306866',
-            'email' => 'aditya.pratama@pelitanusantara.ac.id',
-            'jam_buka' => 'Senin - Sabtu: 08:30 - 20:00 WIB',
-        ];
-        $stmt = $conn->prepare("INSERT INTO `pengaturan_web` (`kunci`, `nilai`) VALUES (?, ?)");
-        foreach ($defaults as $k => $v) {
-            $stmt->bind_param("ss", $k, $v);
-            $stmt->execute();
+    $defaults_cfg = [
+        'brand_name' => 'TECH SOLUTION',
+        'alamat' => 'Tanjung Morawa - Sumatera Utara',
+        'telepon' => '0813 6030 6866',
+        'whatsapp' => '6281360306866',
+        'email' => 'aditya.pratama@pelitanusantara.ac.id',
+        'jam_buka' => 'Senin - Sabtu: 08:30 - 20:00 WIB',
+        'maps_link' => 'https://maps.google.com/?q=Tanjung+Morawa,+Sumatera+Utara',
+        'maps_embed' => 'https://maps.google.com/maps?q=Tanjung+Morawa,+Sumatera+Utara&t=&z=14&ie=UTF8&iwloc=&output=embed',
+    ];
+    $stmt_cfg = $conn->prepare("INSERT IGNORE INTO `pengaturan_web` (`kunci`, `nilai`) VALUES (?, ?)");
+    if ($stmt_cfg) {
+        foreach ($defaults_cfg as $k => $v) {
+            $stmt_cfg->bind_param("ss", $k, $v);
+            $stmt_cfg->execute();
         }
-        $stmt->close();
+        $stmt_cfg->close();
     }
 
     $rev_count = $conn->query("SELECT COUNT(*) AS c FROM `ulasan_pelanggan`")->fetch_assoc()['c'] ?? 0;
@@ -339,17 +391,51 @@ function seedDefaultCmsData($conn) {
     $mitra_count = $conn->query("SELECT COUNT(*) AS c FROM `mitra_kerjasama`")->fetch_assoc()['c'] ?? 0;
     if (intval($mitra_count) === 0) {
         $mitras = [
-            ['[Contoh] Mitra Klinik / Kesehatan', 'Maintenance PC & Jaringan', 'Perawatan komputer & printer sharing', 1],
-            ['[Contoh] Mitra Kantor / Perusahaan', 'Setup MikroTik & WiFi', 'Manajemen bandwidth & failover ISP', 2],
-            ['[Contoh] Mitra Sekolah / Lembaga', 'Instalasi Lab & Kabel LAN', 'Penarikan titik UTP Cat6 & switch', 3],
-            ['[Contoh] Mitra Toko / Gudang', 'Access Point Multi-Ruang', 'Perluasan jaringan WiFi area kerja', 4],
+            ['Klinik Medika Nusantara', 'Maintenance PC & Jaringan', 'Perawatan komputer & printer sharing', 'assets/img/mitra/klinik-medika.svg', 1],
+            ['PT. Maju Logistik Sejahtera', 'Setup MikroTik & WiFi', 'Manajemen bandwidth & failover ISP', 'assets/img/mitra/maju-logistik.svg', 2],
+            ['SMK Teknologi Harapan', 'Instalasi Lab & Kabel LAN', 'Penarikan titik UTP Cat6 & switch', 'assets/img/mitra/smk-harapan.svg', 3],
+            ['CV. Karya Mandiri Gudang', 'Access Point Multi-Ruang', 'Perluasan jaringan WiFi area kerja', 'assets/img/mitra/karya-mandiri.svg', 4],
         ];
-        $stmt = $conn->prepare("INSERT INTO `mitra_kerjasama` (`nama_mitra`, `bidang_kerjasama`, `keterangan`, `urutan`, `aktif`) VALUES (?, ?, ?, ?, 1)");
+        $stmt = $conn->prepare("INSERT INTO `mitra_kerjasama` (`nama_mitra`, `bidang_kerjasama`, `keterangan`, `logo`, `urutan`, `aktif`) VALUES (?, ?, ?, ?, ?, 1)");
         foreach ($mitras as $mt) {
-            $stmt->bind_param("sssi", $mt[0], $mt[1], $mt[2], $mt[3]);
+            $stmt->bind_param("ssssi", $mt[0], $mt[1], $mt[2], $mt[3], $mt[4]);
             $stmt->execute();
         }
         $stmt->close();
+    } else {
+        // Lengkapi contoh lama (tanpa logo) agar langsung tampil dengan nama perusahaan & logo
+        $legacy_upgrades = [
+            ['[Contoh] Mitra Klinik / Kesehatan', 'Klinik Medika Nusantara', 'assets/img/mitra/klinik-medika.svg'],
+            ['[Contoh] Mitra Kantor / Perusahaan', 'PT. Maju Logistik Sejahtera', 'assets/img/mitra/maju-logistik.svg'],
+            ['[Contoh] Mitra Sekolah / Lembaga', 'SMK Teknologi Harapan', 'assets/img/mitra/smk-harapan.svg'],
+            ['[Contoh] Mitra Toko / Gudang', 'CV. Karya Mandiri Gudang', 'assets/img/mitra/karya-mandiri.svg'],
+        ];
+        $up_stmt = $conn->prepare("UPDATE `mitra_kerjasama` SET `nama_mitra` = ?, `logo` = ? WHERE `nama_mitra` = ? AND (`logo` IS NULL OR `logo` = '')");
+        if ($up_stmt) {
+            foreach ($legacy_upgrades as $up) {
+                $up_stmt->bind_param("sss", $up[1], $up[2], $up[0]);
+                $up_stmt->execute();
+            }
+            $up_stmt->close();
+        }
+    }
+
+    $faq_count = $conn->query("SELECT COUNT(*) AS c FROM `faq_workshop`")->fetch_assoc()['c'] ?? 0;
+    if (intval($faq_count) === 0) {
+        $faqs_seed = [
+            ['Berapa lama waktu pengecekan awal sebelum diperbaiki?', 'Untuk cek kerusakan ringan seperti install ulang, upgrade SSD/RAM, atau cek kabel LAN biasanya selesai di hari yang sama. Untuk kerusakan motherboard/hardware berat, pengecekan awal 1 sampai 2 hari kerja dan kami selalu kabari biaya dulu sebelum lanjut.', 1],
+            ['Apakah data di laptop atau PC aman saat diservis?', 'Aman. Sebelum install ulang atau ganti komponen penyimpanan, teknisi memastikan folder data kerja dan dokumen penting Anda dipisahkan atau di-backup terlebih dahulu.', 2],
+            ['Bagaimana cara melihat proses pengerjaan dan cek garansi?', 'Setelah mendaftar di web atau di tempat, Anda mendapat kode tiket (contoh: SRV-202610-001). Masukkan kode itu di menu Cek Servis untuk melihat tahap pengerjaan dan nama teknisi, atau di menu Cek Garansi setelah unit selesai.', 3],
+            ['Apakah teknisi bisa datang ke kantor atau rumah untuk pasang jaringan?', 'Bisa. Untuk penarikan kabel LAN, setting MikroTik, atau pemasangan Access Point WiFi di area workshop dan sekitarnya, isi alamat di form Booking Servis atau langsung chat WhatsApp kami untuk atur jadwal survei.', 4],
+        ];
+        $stmt_faq = $conn->prepare("INSERT INTO `faq_workshop` (`pertanyaan`, `jawaban`, `urutan`, `aktif`) VALUES (?, ?, ?, 1)");
+        if ($stmt_faq) {
+            foreach ($faqs_seed as $fq) {
+                $stmt_faq->bind_param("ssi", $fq[0], $fq[1], $fq[2]);
+                $stmt_faq->execute();
+            }
+            $stmt_faq->close();
+        }
     }
 }
 
@@ -499,5 +585,81 @@ function getPhoneVariants($input) {
         $variants[] = '+62' . substr($digits, 1);
     }
     return array_values(array_unique($variants));
+}
+
+/**
+ * Validasi & upload gambar raster aman (PNG/JPG/WEBP) ke assets/img/<subdir>/
+ */
+function handleRasterImageUpload($field, $subdir, $prefix, &$err) {
+    $err = '';
+    if (!isset($_FILES[$field]) || $_FILES[$field]['error'] === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    $file = $_FILES[$field];
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        $err = 'Gagal mengunggah foto (kode error ' . intval($file['error']) . ').';
+        return null;
+    }
+    if ($file['size'] > 3 * 1024 * 1024) {
+        $err = 'Ukuran foto maksimal 3 MB.';
+        return null;
+    }
+    $ext = strtolower(pathinfo($file['name'] ?? '', PATHINFO_EXTENSION));
+    if (!in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+        $err = 'Format foto harus PNG, JPG, atau WEBP.';
+        return null;
+    }
+    if (@getimagesize($file['tmp_name']) === false) {
+        $err = 'File yang diunggah bukan gambar valid.';
+        return null;
+    }
+    $subdir = trim($subdir, '/');
+    $dir = __DIR__ . '/assets/img/' . $subdir;
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+        $err = 'Folder penyimpanan gambar tidak dapat dibuat.';
+        return null;
+    }
+    $filename = $prefix . bin2hex(random_bytes(5)) . '.' . $ext;
+    if (!@move_uploaded_file($file['tmp_name'], $dir . '/' . $filename)) {
+        $err = 'Gagal menyimpan file gambar ke server.';
+        return null;
+    }
+    return 'assets/img/' . $subdir . '/' . $filename;
+}
+
+function handleServicePhotoUpload($field, &$err) {
+    return handleRasterImageUpload($field, 'servis', 'unit-', $err);
+}
+
+function handleArticlePhotoUpload($field, &$err) {
+    return handleRasterImageUpload($field, 'artikel', 'art-', $err);
+}
+
+function deleteServicePhotoFile($path) {
+    $path = trim((string) $path);
+    if ($path === '' || strpos($path, 'assets/img/servis/unit-') !== 0) {
+        return;
+    }
+    $full = __DIR__ . '/' . $path;
+    if (is_file($full)) {
+        @unlink($full);
+    }
+}
+
+function deleteArticlePhotoFile($path) {
+    $path = trim((string) $path);
+    if ($path === '' || strpos($path, 'assets/img/artikel/art-') !== 0) {
+        return;
+    }
+    $full = __DIR__ . '/' . $path;
+    if (is_file($full)) {
+        @unlink($full);
+    }
+}
+
+function isValidGoogleMapsEmbed($url) {
+    $url = trim((string) $url);
+    if ($url === '') return false;
+    return (bool) preg_match('#^https://(www\.)?(google\.com/maps|maps\.google\.com/)#i', $url);
 }
 ?>

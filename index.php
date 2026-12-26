@@ -7,7 +7,7 @@ $page_title = 'Tech Solution - Servis Komputer, Laptop & Pasang Jaringan IT';
 $active_menu = 'beranda';
 
 $packages = getServicePackages($conn);
-$faqs = getWorkshopFaqs();
+$faqs = getWorkshopFaqs($conn);
 $articles = array_slice(getBlogArticles($conn), 0, 3);
 $partners = getPartnersList($conn);
 $reviews = getCustomerReviews($conn);
@@ -123,7 +123,7 @@ require 'partials/public_header.php';
                         <form action="tracking.php" method="GET">
                             <label for="hero_track_q" class="visually-hidden">Cek kode tiket servis Anda</label>
                             <div class="input-group input-group-sm">
-                                <input type="text" id="hero_track_q" name="q" class="form-control border-0 bg-white text-dark" placeholder="Cek kode tiket Anda (mis. SRV-202610-001)" required>
+                                <input type="text" id="hero_track_q" name="q" class="form-control hero-track-input" placeholder="Cek kode tiket Anda (mis. SRV-202610-001)" required>
                                 <button type="submit" class="btn btn-accent fw-bold px-3">Cek Tiket</button>
                             </div>
                         </form>
@@ -337,8 +337,15 @@ require 'partials/public_header.php';
                         </div>
                         <div class="d-grid gap-3">
                             <?php foreach ($articles as $art): ?>
+                                <?php
+                                    $art_img = trim($art['gambar'] ?? '');
+                                    $has_safe_art_img = $art_img !== '' && !preg_match('/^\s*(javascript|data|vbscript):/i', $art_img);
+                                ?>
                                 <a href="blog.php?baca=<?= urlencode($art['slug']); ?>" class="surface-card bento-card border rounded-4 p-4 text-decoration-none hover-card d-flex align-items-start justify-content-between gap-3">
-                                    <div class="min-w-0">
+                                    <?php if ($has_safe_art_img): ?>
+                                        <img src="<?= htmlspecialchars($art_img); ?>" alt="<?= htmlspecialchars($art['judul']); ?>" width="92" height="76" class="home-article-thumb" loading="lazy">
+                                    <?php endif; ?>
+                                    <div class="min-w-0 flex-grow-1">
                                         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                                             <span class="badge pill-token rounded-pill px-3 py-1"><?= htmlspecialchars($art['kategori']); ?></span>
                                             <span class="text-muted-theme small"><?= htmlspecialchars($art['tanggal']); ?></span>
@@ -376,12 +383,20 @@ require 'partials/public_header.php';
                             $clean_name = trim(preg_replace('/^\[Contoh\]\s*/i', '', $mt['nama']));
                             $words = preg_split('/\s+/', $clean_name);
                             $initials = strtoupper(substr($words[0] ?? 'TS', 0, 1) . substr($words[1] ?? '', 0, 1));
+                            $logo_src = trim($mt['logo'] ?? '');
+                            $has_safe_logo = $logo_src !== '' && !preg_match('/^\s*(javascript|data|vbscript):/i', $logo_src);
                         ?>
                         <div class="col-sm-6 col-lg-3 stagger-item">
                             <div class="surface-card bento-card border rounded-4 p-4 h-100 d-flex flex-column justify-content-between hover-card">
                                 <div>
                                     <div class="d-flex align-items-center gap-3 mb-3">
-                                        <span class="pillar-icon pill-token fw-extrabold small" aria-hidden="true"><?= htmlspecialchars($initials); ?></span>
+                                        <?php if ($has_safe_logo): ?>
+                                            <span class="partner-logo-box flex-shrink-0">
+                                                <img src="<?= htmlspecialchars($logo_src); ?>" alt="Logo <?= htmlspecialchars($clean_name); ?>" width="40" height="40" class="partner-logo-img" loading="lazy">
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="pillar-icon pill-token fw-extrabold small flex-shrink-0" aria-hidden="true"><?= htmlspecialchars($initials); ?></span>
+                                        <?php endif; ?>
                                         <div class="min-w-0">
                                             <h3 class="h6 fw-bold mb-0"><?= htmlspecialchars($mt['nama']); ?></h3>
                                         </div>

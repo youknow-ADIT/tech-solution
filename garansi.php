@@ -132,7 +132,7 @@ require 'partials/public_header.php';
                             <?php foreach ($list_tiket as $item): ?>
                                 <a href="garansi.php?q=<?= urlencode($item['kode_tiket']); ?>" class="surface-alt border rounded-3 p-3 text-decoration-none d-flex justify-content-between align-items-center hover-card">
                                     <div>
-                                        <span class="badge bg-dark font-monospace mb-1"><?= htmlspecialchars($item['kode_tiket']); ?></span>
+                                        <span class="badge pill-token border border-theme font-monospace mb-1"><?= htmlspecialchars($item['kode_tiket']); ?></span>
                                         <div class="fw-bold"><?= htmlspecialchars($item['tipe_perangkat']); ?></div>
                                         <small class="text-muted-theme">Status: <?= htmlspecialchars($item['status']); ?></small>
                                     </div>
